@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +106,12 @@ func main() {
 	// X-Forwarded-For; otherwise any client could pick its own rate-limit key
 	trustProxy := os.Getenv("TRUST_PROXY_HEADERS") == "true"
 	limited := withRateLimit(mux, limiter, trustProxy)
-	authenticated := withJWTAuth(limited, jwtSecret, loadPublicRoutePrefixes())
+	// suspended and banned accounts are refused at once instead of when their token expires
+	blocked := NewBlocklist()
+	if url := os.Getenv("BLOCKLIST_URL"); url != "" {
+		go blocked.Poll(context.Background(), url, internalServiceToken, 15*time.Second)
+	}
+	authenticated := withJWTAuth(withBlocklist(limited, blocked), jwtSecret, loadPublicRoutePrefixes())
 	handler := withCorrelationID(withRequestLogging(withCORS(authenticated, loadAllowedOrigins())))
 
 	slog.Info("gateway-core starting", "port", port)
