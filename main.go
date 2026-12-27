@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -100,7 +101,7 @@ func main() {
 	// 120 requests/minute per client (verified user id once authenticated, else client IP), refilled
 	// continuously rather than in a fixed window -- generous enough for normal app usage, tight
 	// enough to blunt a runaway retry loop or scripted abuse
-	limiter := NewRateLimiter(120, 2)
+	limiter := NewRateLimiter(envFloat("RATE_LIMIT_BURST", 120), envFloat("RATE_LIMIT_PER_SEC", 2))
 
 	// TRUST_PROXY_HEADERS=true only when a reverse proxy in front of the gateway sets
 	// X-Forwarded-For; otherwise any client could pick its own rate-limit key
@@ -119,4 +120,12 @@ func main() {
 		slog.Error("server stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+// envFloat reads a positive number from the environment, falling back when unset or invalid
+func envFloat(name string, fallback float64) float64 {
+	if v, err := strconv.ParseFloat(os.Getenv(name), 64); err == nil && v > 0 {
+		return v
+	}
+	return fallback
 }
